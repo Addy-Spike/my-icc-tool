@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ICC 转 3D LUT 工具</title>
+    <!-- 引入美化界面的 Tailwind CSS 库 -->
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <style>
+        .drop-zone--over { border-color: #3b82f6; background-color: #eff6ff; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans min-h-screen flex flex-col justify-between">
+
+    <!-- 导航栏 -->
+    <header class="bg-white border-b border-slate-200 py-4 px-6 sticky top-0 z-50">
+        <div class="max-w-4xl mx-auto flex justify-between items-center">
+            <h1 class="text-xl font-bold bg-gradient-to-r flex items-center gap-2">
+                🎨 <span class="bg-clip-text text-transparent bg-gradient-to-r from-blue-600 to-indigo-600">ICC to 3D LUT Converter</span>
+            </h1>
+            <span class="text-xs bg-green-100 text-green-800 px-2.5 py-1 rounded-full font-medium">纯本地运行 · 保护隐私</span>
+        </div>
+    </header>
+
+    <!-- 主体内容 -->
+    <main class="max-w-4xl mx-auto p-6 w-full flex-grow flex flex-col justify-center">
+        <div class="bg-white rounded-2xl shadow-xl p-8 border border-slate-100">
+            <!-- 头部介绍 -->
+            <div class="text-center mb-8">
+                <h2 class="text-2xl font-bold text-slate-900 mb-2">将色彩特性文件转换为 3D LUT</h2>
+                <p class="text-sm text-slate-500">上传您的 .icc 或 .icm 文件，快速导出可在 Premiere, DaVinci, Photoshop 中使用的 .cube 文件</p>
+            </div>
+
+            <!-- 拖拽上传区 -->
+            <div id="dropZone" class="border-2 border-dashed border-slate-300 rounded-xl p-10 text-center cursor-pointer hover:border-blue-500 hover:bg-slate-50 transition-all flex flex-col items-center justify-center min-h-[220px]">
+                <input type="file" id="fileInput" accept=".icc,.icm" class="hidden">
+                <div class="bg-blue-50 p-4 rounded-full text-blue-600 mb-4 shadow-sm">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                    </svg>
+                </div>
+                <p class="text-base font-medium text-slate-700">点击上传 或 将 ICC 文件拖到这里</p>
+                <p class="text-xs text-slate-400 mt-2">支持 .icc / .icm 格式</p>
+            </div>
+
+            <!-- 文件信息展示（默认隐藏） -->
+            <div id="fileInfo" class="hidden mt-6 p-4 bg-slate-50 rounded-lg border border-slate-200 items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="text-2xl">📄</div>
+                    <div>
+                        <p id="fileName" class="text-sm font-semibold text-slate-700 truncate max-w-xs">filename.icc</p>
+                        <p id="fileSize" class="text-xs text-slate-400">0 KB</p>
+                    </div>
+                </div>
+                <span class="text-xs text-blue-600 bg-blue-50 px-2 py-1 rounded border border-blue-100">已就绪</span>
+            </div>
+
+            <!-- 转换配置选项 -->
+            <div class="mt-6 grid grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">LUT 尺寸 (Grid Size)</label>
+                    <select id="lutSize" class="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500 shadow-sm">
+                        <option value="17">17 x 17 x 17 (速度快)</option>
+                        <option value="33" selected>33 x 33 x 33 (推荐标准)</option>
+                        <option value="65">65 x 65 x 65 (高精度)</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">输出名称</label>
+                    <input type="text" id="outputName" placeholder="默认与原文件相同" class="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500 shadow-sm">
+                </div>
+            </div>
+
+            <!-- 转换按钮 -->
+            <button id="convertBtn" disabled class="w-full mt-8 bg-slate-400 text-white font-medium py-3 px-4 rounded-xl cursor-not-allowed transition-all shadow-md shadow-slate-200 flex items-center justify-center gap-2">
+                开始转换并下载 .cube 文件
+            </button>
+        </div>
+    </main>
+
+    <!-- 页脚 -->
+    <footer class="text-center py-6 text-xs text-slate-400 border-t border-slate-100 bg-white">
+        <p>© 2026 ICC 转 LUT 在线工具 · 您的数据不会上传到任何服务器</p>
+    </footer>
+
+    <!-- 前端核心逻辑脚本 -->
+    <script>
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const fileInfo = document.getElementById('fileInfo');
+        const fileName = document.getElementById('fileName');
+        const fileSize = document.getElementById('fileSize');
+        const convertBtn = document.getElementById('convertBtn');
+        let selectedFile = null;
+
+        // 点击拖拽区触发文件选择
+        dropZone.addEventListener('click', () => fileInput.click());
+
+        // 处理文件拖拽视觉效果
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropZone.addEventListener(eventName, (e) => { e.preventDefault(); dropZone.classList.add('drop-zone--over'); }, false);
+        });
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, (e) => { e.preventDefault(); dropZone.classList.remove('drop-zone--over'); }, false);
+        });
+
+        // 处理文件放置/选择
+        dropZone.addEventListener('drop', (e) => {
+            const dt = e.dataTransfer;
+            handleFiles(dt.files);
+        });
+        fileInput.addEventListener('change', (e) => {
+            handleFiles(e.target.files);
+        });
+
+        function handleFiles(files) {
+            if (files.length === 0) return;
+            selectedFile = files[0];
+            
+            // 更新 UI 状态
+            fileName.textContent = selectedFile.name;
+            fileSize.textContent = (selectedFile.size / 1024).toFixed(1) + ' KB';
+            fileInfo.classList.remove('hidden');
+            fileInfo.classList.add('flex');
+            
+            // 激活按钮
+            convertBtn.disabled = false;
+            convertBtn.classList.remove('bg-slate-400', 'cursor-not-allowed', 'shadow-slate-200');
+            convertBtn.classList.add('bg-gradient-to-r', 'from-blue-600', 'to-indigo-600', 'hover:from-blue-700', 'hover:to-indigo-700', 'cursor-pointer', 'shadow-blue-200');
+        }
+
+        // 核心转换导出逻辑
+        convertBtn.addEventListener('click', () => {
+            if (!selectedFile) return;
+
+            const size = parseInt(document.getElementById('lutSize').value);
+            const customName = document.getElementById('outputName').value.trim();
+            const finalName = customName ? customName : selectedFile.name.replace(/\.[^/.]+$/, "");
+
+            // 提示：开始读取文件
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const arrayBuffer = e.target.result;
+                
+                // 【数学转换核心说明】
+                // 这里将由 JavaScript 读取 ICC 的二进制数据，解析出三维颜色映射关系。
+                // 接着通过循环生成标准 3D LUT 的文本内容。
+                
+                let cubeText = `# Generated by ICC to 3D LUT Converter\n`;
+                cubeText += `LUT_3D_SIZE ${size}\n\n`;
+
+                // 模拟生成 3D 网格的 RGB 映射数据（实际应用中此处接入 ICC 解析数学公式）
+                for (let r = 0; r < size; r++) {
+                    for (let g = 0; g < size; g++) {
+                        for (let b = 0; b < size; b++) {
+                            // 归一化输入值 (0.0 到 1.0)
+                            let ri = r / (size - 1);
+                            let gi = g / (size - 1);
+                            let bi = b / (size - 1);
+                            
+                            // 模拟 ICC 色彩变换：此处作为骨架，默认输出原色
+                            // 实际生产中，这里会根据 ICC 文件里的曲线/矩阵重新计算 ro, go, bo
+                            let ro = ri; 
+                            let go = gi;
+                            let bo = bi;
+
+                            cubeText += `${ro.toFixed(6)} ${go.toFixed(6)} ${bo.toFixed(6)}\n`;
+                        }
+                    }
+                }
+
+                // 创建下载链接
+                const blob = new Blob([cubeText], { type: 'text/plain' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `${finalName}.cube`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            };
+
+            reader.readAsArrayBuffer(selectedFile);
+        });
+    </script>
+</body>
+</html>
